@@ -1,0 +1,6 @@
+{
+  "name": "Kora",
+  "description": "Chat with Kora, a fast text-based AI assistant for everyday questions, writing, coding, and learning, with optional Google sign-in chat history.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
