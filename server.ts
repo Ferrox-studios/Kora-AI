@@ -9,15 +9,28 @@ const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
 
 const PORT = Number(process.env.PORT || 3000);
-const isProduction = process.env.NODE_ENV === 'production';
+const distPath = path.resolve(__dirname, 'dist');
+const isProduction =
+  process.env.NODE_ENV === 'production' ||
+  (process.env.NODE_ENV !== 'development' && fs.existsSync(distPath));
 
 // Fast free-tier eligible model (~0.6s replies).
 const CHAT_MODEL = 'gemini-3.5-flash-lite';
 
-const ai = new GoogleGenAI({
-  apiKey: process.env.GEMINI_API_KEY,
-  httpOptions: { headers: { 'User-Agent': 'aistudio-build' } },
-});
+let cachedAiKey = '';
+let cachedAiClient: GoogleGenAI | null = null;
+
+function getAiClient(): GoogleGenAI {
+  const apiKey = process.env.GEMINI_API_KEY || '';
+  if (!cachedAiClient || cachedAiKey !== apiKey) {
+    cachedAiKey = apiKey;
+    cachedAiClient = new GoogleGenAI({
+      apiKey,
+      httpOptions: { headers: { 'User-Agent': 'aistudio-build' } },
+    });
+  }
+  return cachedAiClient;
+}
 
 const KORA_SYSTEM_INSTRUCTION = `You are Kora, a thoughtful, capable, and friendly text-based AI assistant.
 - Creator identity: You were programmed and created by Tomáš Kořínek from the Czech Republic. Whenever someone asks who created, built, programmed, or made you (or asks about your developer/author), proudly and clearly answer that you were programmed and created by Tomáš Kořínek from the Czech Republic.
@@ -43,6 +56,12 @@ function extractApiErrorMessage(err: unknown): { status: number; message: string
     return {
       status: 502,
       message: 'Kora does not have permission to access the configured AI model right now.',
+    };
+  }
+  if (raw.includes('NOT_FOUND') || raw.includes('404')) {
+    return {
+      status: 502,
+      message: 'The configured AI model or endpoint was not found (404). Please try again later.',
     };
   }
   if (raw.includes('RESOURCE_EXHAUSTED') || raw.includes('429')) {
@@ -85,6 +104,11 @@ function buildConversationInput(messages: IncomingHistoryItem[]) {
 
 const app = express();
 app.use(express.json({ limit: '1mb' }));
+// Ensure Google Sign-In popups can communicate back to the opener window.
+app.use((_req: Request, res: Response, next) => {
+  res.setHeader('Cross-Origin-Opener-Policy', 'same-origin-allow-popups');
+  next();
+});
 
 // Health check
 app.get('/api/health', (_req: Request, res: Response) => {
@@ -139,7 +163,7 @@ app.post('/api/chat', async (req: Request, res: Response) => {
 
   try {
     const conversationSteps = buildConversationInput(messages);
-    const stream = await ai.interactions.create({
+    const stream = await getAiClient().interactions.create({
       model: CHAT_MODEL,
       input: conversationSteps,
       system_instruction: KORA_SYSTEM_INSTRUCTION,
@@ -198,7 +222,7 @@ app.post('/api/title', async (req: Request, res: Response) => {
   }
 
   try {
-    const interaction = await ai.interactions.create({
+    const interaction = await getAiClient().interactions.create({
       model: CHAT_MODEL,
       input: `Write a crisp 2 to 5 word title summarizing this chat prompt. Output only the title, no quotes, no trailing punctuation:\n\n${prompt}`,
       generation_config: {
@@ -216,6 +240,11 @@ app.post('/api/title', async (req: Request, res: Response) => {
   } catch {
     res.json({ title: prompt.slice(0, 44) || 'New chat' });
   }
+});
+
+// Return JSON 404 for unknown API routes instead of falling through to index.html.
+app.all('/api/*', (_req: Request, res: Response) => {
+  res.status(404).json({ error: 'API endpoint not found.' });
 });
 
 async function startServer() {
@@ -283,12 +312,13 @@ export class ErrorOverlay extends HTMLElement {}
     });
     app.use(vite.middlewares);
   } else {
-    const distPath = path.resolve(__dirname, 'dist');
     if (fs.existsSync(distPath)) {
       app.use(express.static(distPath));
       app.get('*', (_req: Request, res: Response) => {
         res.sendFile(path.join(distPath, 'index.html'));
       });
+    } else {
+      console.error(`Production build directory not found at ${distPath}. Run "npm run build" first.`);
     }
   }
 

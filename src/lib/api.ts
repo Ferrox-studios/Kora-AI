@@ -22,7 +22,15 @@ export async function streamChatCompletion(
 
   if (!response.ok) {
     const body = await response.json().catch(() => ({}));
-    throw new Error(body?.error || `Request failed (${response.status})`);
+    if (body?.error) {
+      throw new Error(body.error);
+    }
+    if (response.status === 404) {
+      throw new Error(
+        'Chat service (/api/chat) was not found (404). Make sure the published app is running with its Node.js backend server.'
+      );
+    }
+    throw new Error(`Request failed (${response.status})`);
   }
 
   if (!response.body) {

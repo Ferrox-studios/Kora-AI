@@ -238,7 +238,7 @@ export default function App() {
 
   useEffect(() => {
     if (!statusNotice) return;
-    const t = window.setTimeout(() => setStatusNotice(null), 5000);
+    const t = window.setTimeout(() => setStatusNotice(null), 7000);
     return () => window.clearTimeout(t);
   }, [statusNotice]);
 
@@ -251,7 +251,20 @@ export default function App() {
       if (code === 'auth/popup-closed-by-user' || code === 'auth/cancelled-popup-request') {
         return;
       }
-      setAuthError('Sign in could not be completed.');
+      console.error('Firebase Auth sign-in failed:', err);
+      const host = typeof window !== 'undefined' ? window.location.hostname : 'this domain';
+      let message = `Sign in could not be completed${code ? ` (${code})` : ''}.`;
+      if (code === 'auth/unauthorized-domain') {
+        message = `Sign-in is not authorized for ${host}. Add this domain in Firebase Console → Authentication → Settings → Authorized domains (auth/unauthorized-domain).`;
+      } else if (code === 'auth/popup-blocked') {
+        message = 'Your browser blocked the sign-in popup. Please allow popups for this site and try again.';
+      } else if (code === 'auth/operation-not-allowed') {
+        message = 'Google Sign-In is currently disabled in Firebase Authentication (auth/operation-not-allowed).';
+      } else if (code === 'auth/network-request-failed') {
+        message = 'Network error during sign-in. Please check your connection and try again.';
+      }
+      setAuthError(message);
+      setStatusNotice(message);
     }
   };
 
